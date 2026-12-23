@@ -29,10 +29,11 @@ const OrderSubmissionModal = ({
   const [showAdminLoginPrompt, setShowAdminLoginPrompt] = useState(false);
 
   // Calculate processing fee (must be before early return)
+  const processingFeeConfig = globalConfig?.processingFee;
   const processingFee = useMemo(() => {
-    if (!globalConfig?.processingFee) return 0;
-    return calculateProcessingFee(globalConfig.processingFee, totalPrice);
-  }, [globalConfig?.processingFee, totalPrice]);
+    if (!processingFeeConfig) return 0;
+    return calculateProcessingFee(processingFeeConfig, totalPrice);
+  }, [processingFeeConfig, totalPrice]);
 
   // Calculate total with processing fee
   const totalWithFee = totalPrice + processingFee;
@@ -219,7 +220,6 @@ Please follow up with the customer.`
                 onPaymentSuccess={handlePaymentSuccess}
                 onPaymentError={handlePaymentError}
                 customerName={orderModalName}
-                orderId={`ORDER-${Date.now()}`}
               />
 
               <div className="pt-5 flex flex-col items-center gap-2">

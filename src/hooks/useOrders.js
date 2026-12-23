@@ -13,9 +13,6 @@ export function useOrders(user, view) {
   useEffect(() => {
     if (!user || view !== 'adminDashboard') return;
 
-    setAdminAccessDenied(false);
-    setAdminError('');
-
     const ordersRef = collection(db, 'artifacts', appId, 'public', 'data', 'orders');
     const q = query(ordersRef);
 
@@ -26,6 +23,8 @@ export function useOrders(user, view) {
       }));
       fetchedOrders.sort((a, b) => b.timestamp - a.timestamp);
       setOrders(fetchedOrders);
+      setAdminAccessDenied(false);
+      setAdminError('');
     }, (err) => {
       console.error("Error fetching orders:", err);
       if (err?.code === 'permission-denied') {

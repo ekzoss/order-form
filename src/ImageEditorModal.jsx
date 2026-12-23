@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { X, Save, Upload, Image as ImageIcon, Plus } from 'lucide-react';
 
 // Helper function to generate solid color background
@@ -14,23 +14,27 @@ const generateSolidColorBackground = (color, width = 1200, height = 900) => {
 
 // Helper function to generate SVG background with color
 const generateSvgBackground = async (color, width = 1200, height = 900) => {
-  return new Promise(async (resolve, reject) => {
-    try {
-      // Fetch the SVG as text
-      const response = await fetch('/tshirt.svg');
-      const svgText = await response.text();
-      
-      // Replace white color (#fff or #ffffff) with the selected color
-      // This preserves transparency while changing the t-shirt color
-      const modifiedSvg = svgText
-        .replace(/fill="#fff"/gi, `fill="${color}"`)
-        .replace(/fill="#ffffff"/gi, `fill="${color}"`)
-        .replace(/\.a\{fill:#fff\}/gi, `.a{fill:${color}}`);
-      
-      // Create a blob from the modified SVG
-      const blob = new Blob([modifiedSvg], { type: 'image/svg+xml' });
-      const url = URL.createObjectURL(blob);
-      
+  let url;
+  try {
+    // Fetch the SVG as text
+    const response = await fetch('/tshirt.svg');
+    const svgText = await response.text();
+
+    // Replace white color (#fff or #ffffff) with the selected color
+    // This preserves transparency while changing the t-shirt color
+    const modifiedSvg = svgText
+      .replace(/fill="#fff"/gi, `fill="${color}"`)
+      .replace(/fill="#ffffff"/gi, `fill="${color}"`)
+      .replace(/\.a\{fill:#fff\}/gi, `.a{fill:${color}}`);
+
+    // Create a blob from the modified SVG
+    const blob = new Blob([modifiedSvg], { type: 'image/svg+xml' });
+    url = URL.createObjectURL(blob);
+  } catch (error) {
+    throw new Error('Failed to fetch or process t-shirt SVG: ' + error.message);
+  }
+
+  return new Promise((resolve, reject) => {
       // Load the modified SVG as an image
       const img = new Image();
       img.onload = () => {
@@ -74,49 +78,8 @@ const generateSvgBackground = async (color, width = 1200, height = 900) => {
       };
       
       img.src = url;
-    } catch (error) {
-      reject(new Error('Failed to fetch or process t-shirt SVG: ' + error.message));
-    }
   });
 };
-// Helper function to compress a base64 image
-const compressBase64Image = (base64String, maxWidth = 600, maxHeight = 600, quality = 0.8) => {
-  return new Promise((resolve, reject) => {
-    const img = new window.Image();
-    img.src = base64String;
-    
-    img.onload = () => {
-      const canvas = document.createElement('canvas');
-      let width = img.width;
-      let height = img.height;
-      
-      // Calculate new dimensions while maintaining aspect ratio
-      if (width > maxWidth || height > maxHeight) {
-        const widthRatio = maxWidth / width;
-        const heightRatio = maxHeight / height;
-        const ratio = Math.min(widthRatio, heightRatio);
-        
-        width = width * ratio;
-        height = height * ratio;
-      }
-      
-      canvas.width = width;
-      canvas.height = height;
-      
-      const ctx = canvas.getContext('2d', { alpha: true });
-      ctx.drawImage(img, 0, 0, width, height);
-      
-      // Use PNG for better quality with transparency support
-      const compressed = canvas.toDataURL('image/png', quality);
-      resolve(compressed);
-    };
-    
-    img.onerror = (err) => {
-      reject(new Error('Failed to load image for compression: ' + err));
-    };
-  });
-};
-
 
 const ImageEditorModal = ({
   isOpen,
@@ -127,18 +90,15 @@ const ImageEditorModal = ({
   initialBackgroundColor,
   initialCustomBackgroundImage,
   onSave,
-  compositeImageWithTshirt,
   compressImage
 }) => {
   // Support multiple foreground images
   const [foregroundImages, setForegroundImages] = useState([]);
   const [selectedImageId, setSelectedImageId] = useState(null);
   const [selectedBackground, setSelectedBackground] = useState(initialBackground);
-  const [previewImage, setPreviewImage] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isResizing, setIsResizing] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
-  const [imagesLoaded, setImagesLoaded] = useState({});
   
   // Background customization state - initialize from props or defaults
   const [backgroundType, setBackgroundType] = useState(initialBackgroundType || 'solid');
@@ -186,7 +146,6 @@ const ImageEditorModal = ({
       setBackgroundType(initialBackgroundType || 'solid');
       setBackgroundColor(initialBackgroundColor || '#FFFFFF');
       setCustomBackgroundImage(initialCustomBackgroundImage || null);
-      setPreviewImage(null);
     }
   }, [isOpen, initialBackground, initialForegroundImages, initialBackgroundType, initialBackgroundColor, initialCustomBackgroundImage]);
 
@@ -598,9 +557,6 @@ const ImageEditorModal = ({
                     alt="item"
                     className="absolute select-none"
                     draggable="false"
-                    onLoad={() => {
-                      setImagesLoaded(prev => ({ ...prev, [img.id]: true }));
-                    }}
                     onMouseDown={(e) => handleImageMouseDown(img.id, e)}
                     onTouchStart={(e) => handleImageTouchStart(img.id, e)}
                     style={{

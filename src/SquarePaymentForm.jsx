@@ -1,9 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { CreditCard, AlertCircle, CheckCircle2 } from 'lucide-react';
 
-const SquarePaymentForm = ({ amount, onPaymentSuccess, onPaymentError, customerName, orderId }) => {
+const SquarePaymentForm = ({ amount, onPaymentSuccess, onPaymentError, customerName }) => {
   const [card, setCard] = useState(null);
-  const [payments, setPayments] = useState(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [error, setError] = useState(null);
   const [isInitialized, setIsInitialized] = useState(false);
@@ -85,8 +84,6 @@ const SquarePaymentForm = ({ amount, onPaymentSuccess, onPaymentError, customerN
         const paymentsInstance = window.Square.payments(appId, locationId);
         
         if (!mounted) return; // Don't continue if component unmounted
-        
-        setPayments(paymentsInstance);
 
         cardInstance = await paymentsInstance.card();
         
@@ -99,18 +96,18 @@ const SquarePaymentForm = ({ amount, onPaymentSuccess, onPaymentError, customerN
         await cardInstance.attach('#card-container');
         
         // Listen for card input changes to validate
-        cardInstance.addEventListener('cardBrandChanged', (event) => {
+        cardInstance.addEventListener('cardBrandChanged', () => {
           // Card brand changed, but not necessarily valid yet
           setIsCardValid(false);
         });
         
-        cardInstance.addEventListener('postalCodeChanged', (event) => {
+        cardInstance.addEventListener('postalCodeChanged', () => {
           // Postal code changed, check if complete
           setIsCardValid(false);
         });
         
         // The card is valid when all required fields are filled
-        cardInstance.addEventListener('submit', async (event) => {
+        cardInstance.addEventListener('submit', async () => {
           // This fires when user presses Enter, but we need to validate on input
           setIsCardValid(true);
         });
@@ -126,7 +123,7 @@ const SquarePaymentForm = ({ amount, onPaymentSuccess, onPaymentError, customerN
             } else {
               setIsCardValid(false);
             }
-          } catch (e) {
+          } catch {
             setIsCardValid(false);
           }
         };
@@ -191,7 +188,7 @@ const SquarePaymentForm = ({ amount, onPaymentSuccess, onPaymentError, customerN
             sourceId: result.token,
             amount: amount,
             currency: 'USD',
-            orderId: orderId,
+            orderId: `ORDER-${Date.now()}`,
             customerName: customerName,
           }),
         });

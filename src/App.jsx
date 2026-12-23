@@ -23,14 +23,12 @@ import OrderSubmissionModal from './OrderSubmissionModal';
 import AdminLogin from './components/AdminLogin';
 import GlobalSettingsForm from './components/GlobalSettingsForm';
 import { SIZES } from './constants';
-import { compressImage, compositeImageWithTshirt } from './imageUtils';
-import { db, appId } from './firebase';
+import { compressImage } from './imageUtils';
 import PreviewRenderer from './components/PreviewRenderer';
 import { useAuth } from './hooks/useAuth';
 import { useGlobalConfig } from './hooks/useGlobalConfig';
 import { useItems } from './hooks/useItems';
 import { useOrders } from './hooks/useOrders';
-import { useFeedback } from './hooks/useFeedback';
 import { submitMultiItemOrder } from './utils/orderHelpers';
 import { calculateProcessingFee } from './feeUtils';
 
@@ -39,13 +37,11 @@ export default function App() {
   const [selectedItemId, setSelectedItemId] = useState(null);
 
   // Use custom hooks
-  const { user, isLoadingAuth, adminError, setAdminError, handleAdminLogin, handleAdminLogout, isAdmin } = useAuth();
+  const { user, isLoadingAuth, adminError, setAdminError, handleAdminLogin, isAdmin } = useAuth();
   const {
     globalConfig,
     configForm,
     setConfigForm,
-    isSavingConfig,
-    storeConfig,
     hasUnsavedConfigChanges,
     saveConfig
   } = useGlobalConfig(user);
@@ -53,18 +49,9 @@ export default function App() {
   const {
     items,
     isLoadingItems,
-    selectedItem,
-    editingItemId,
-    setEditingItemId,
-    itemForm,
-    setItemForm,
     collapsedItems,
-    deleteConfirmItemId,
-    setDeleteConfirmItemId,
     itemEdits,
     handleCreateItem,
-    handleStartEditItem,
-    handleSaveItemEdit,
     handleDeleteItem,
     toggleItemCollapse,
     handleMoveItem,
@@ -76,16 +63,7 @@ export default function App() {
   
   const {
     orders,
-    editingOrderId,
-    editFormData,
-    setEditFormData,
-    deleteConfirmId,
-    setDeleteConfirmId,
     adminAccessDenied,
-    adminError: ordersAdminError,
-    handleEditOrder,
-    handleSaveEdit,
-    handleCancelEdit,
     handleDeleteOrder,
     handleChangeOrderStatus
   } = useOrders(user, view);
@@ -93,22 +71,9 @@ export default function App() {
   // State for expandable orders in the All Orders section
   const [expandedOrderIds, setExpandedOrderIds] = useState({});
   
-  // State for collapsible item orders sections
-  const [itemOrdersExpanded, setItemOrdersExpanded] = useState({});
-  
   // State for print labels dialog
   const [showPrintDialog, setShowPrintDialog] = useState(false);
   const [printFilter, setPrintFilter] = useState('all'); // 'all' or 'completed'
-
-  const {
-    feedbackByItem,
-    setFeedbackByItem,
-    submittingFeedback,
-    submittedFeedback,
-    feedbackList,
-    handleSubmitFeedback,
-    handleDeleteFeedback
-  } = useFeedback(user, view);
 
   // UI State
   const [zoomedImage, setZoomedImage] = useState(null);
@@ -169,6 +134,24 @@ export default function App() {
     await handleSaveImageEditorFromHook(data, itemId);
   };
 
+  // Calculate total items across all items
+  const totalItems = useMemo(() => {
+    return Object.values(sizesByItem).reduce(
+      (total, itemSizes) => total + Object.values(itemSizes).reduce((acc, curr) => acc + curr, 0),
+      0
+    );
+  }, [sizesByItem]);
+
+  // Calculate total price across all items with their individual prices
+  const totalPrice = useMemo(() => {
+    return Object.entries(sizesByItem).reduce((total, [itemId, itemSizes]) => {
+      const item = items.find(d => d.id === itemId);
+      if (!item) return total;
+      const itemTotal = Object.values(itemSizes).reduce((acc, curr) => acc + curr, 0);
+      return total + itemTotal * item.price;
+    }, 0);
+  }, [sizesByItem, items]);
+
   // --- Multi-item Order Submission ---
   const handleSubmitMultiItemOrder = async (paymentId = null, options = {}) => {
     const { isAdminOrder = false } = options;
@@ -222,35 +205,6 @@ export default function App() {
     }));
   };
 
-  // Legacy function for old code
-  const handleSizeChangeLegacy = (size, value) => {
-    const numValue = parseInt(value, 10) || 0;
-    setSizes(prev => ({ ...prev, [size]: Math.max(0, numValue) }));
-  };
-
-  // Calculate total items across all items
-  const totalItems = useMemo(() => {
-    let total = 0;
-    Object.values(sizesByItem).forEach(itemSizes => {
-      total += Object.values(itemSizes).reduce((acc, curr) => acc + curr, 0);
-    });
-    return total;
-  }, [sizesByItem]);
-
-  // Calculate total price across all items with their individual prices
-  const totalPrice = useMemo(() => {
-    let total = 0;
-    Object.entries(sizesByItem).forEach(([itemId, itemSizes]) => {
-      const item = items.find(d => d.id === itemId);
-      if (item) {
-        const itemTotal = Object.values(itemSizes).reduce((acc, curr) => acc + curr, 0);
-        total += itemTotal * item.price;
-      }
-    });
-    return total;
-  }, [sizesByItem, items]);
-
-
   const handleAdminLoginWrapper = async () => {
     const success = await handleAdminLogin();
     if (success) {
@@ -267,48 +221,7 @@ export default function App() {
     return handleAdminLogin();
   };
 
-  const handleExitAdmin = async () => {
-    if (hasUnsavedConfigChanges) {
-      const shouldSave = window.confirm('You have unsaved changes. Would you like to save them before exiting admin?');
-      if (shouldSave) {
-        const saved = await saveConfig();
-        if (!saved) return;
-      }
-    }
-
-    await handleAdminLogout();
-    setView('store');
-  };
-
   // --- Admin Calculations ---
-  
-  // Group orders by item (from items array)
-  const ordersByItem = useMemo(() => {
-    const grouped = {};
-    orders.forEach(order => {
-      if (order.items && Array.isArray(order.items)) {
-        // New structure: items array
-        order.items.forEach(item => {
-          const itemId = item.itemId || 'unknown';
-          if (!grouped[itemId]) {
-            grouped[itemId] = [];
-          }
-          // Check if this order is already in the item's list
-          if (!grouped[itemId].find(o => o.id === order.id)) {
-            grouped[itemId].push(order);
-          }
-        });
-      } else if (order.itemId) {
-        // Legacy structure: single itemId
-        const itemId = order.itemId;
-        if (!grouped[itemId]) {
-          grouped[itemId] = [];
-        }
-        grouped[itemId].push(order);
-      }
-    });
-    return grouped;
-  }, [orders]);
 
   // Helper function to toggle order expansion in All Orders section
   const toggleOrderExpansion = (orderId) => {
@@ -323,59 +236,6 @@ export default function App() {
     return orders.reduce((sum, order) => {
       return sum + (order.totalPrice || 0);
     }, 0);
-  }, [orders]);
-
-  // Calculate totals per item
-  const calculateItemTotals = (itemId) => {
-    const itemOrders = ordersByItem[itemId] || [];
-    const totals = { S: 0, M: 0, L: 0, XL: 0, XXL: 0 };
-    let revenue = 0;
-    
-    itemOrders.forEach(order => {
-      if (order.items && Array.isArray(order.items)) {
-        // New structure: items array
-        order.items.forEach(item => {
-          if (item.itemId === itemId) {
-            totals[item.size] = (totals[item.size] || 0) + item.quantity;
-            revenue += item.subtotal || 0;
-          }
-        });
-      } else if (order.sizes && order.itemId === itemId) {
-        // Legacy structure
-        SIZES.forEach(size => {
-          if (order.sizes[size]) {
-            totals[size] += order.sizes[size];
-          }
-        });
-        revenue += (order.totalItems || 0) * (items.find(d => d.id === itemId)?.price || 0);
-      }
-    });
-    
-    return {
-      sizes: totals,
-      revenue: revenue
-    };
-  };
-
-  // Overall totals (supports both new and legacy structure)
-  const sizeTotals = useMemo(() => {
-    const totals = { S: 0, M: 0, L: 0, XL: 0, XXL: 0 };
-    orders.forEach(order => {
-      if (order.items && Array.isArray(order.items)) {
-        // New structure: items array
-        order.items.forEach(item => {
-          totals[item.size] = (totals[item.size] || 0) + item.quantity;
-        });
-      } else if (order.sizes) {
-        // Legacy structure
-        SIZES.forEach(size => {
-          if (order.sizes[size]) {
-            totals[size] += order.sizes[size];
-          }
-        });
-      }
-    });
-    return totals;
   }, [orders]);
 
   // --- Render Helpers ---
@@ -450,7 +310,6 @@ export default function App() {
             return item?.previewImageMeta?.customBackgroundImage || null;
           })()}
           onSave={handleSaveImageEditor}
-          compositeImageWithTshirt={compositeImageWithTshirt}
           compressImage={compressImage}
         />
 
@@ -514,11 +373,7 @@ export default function App() {
                   {/* Title and Price */}
                   <div className="mb-4 flex items-center justify-between">
                     <h1 className="text-2xl font-bold text-gray-900">{item.productHeader || item.name}</h1>
-                    {isPreview ? (
-                      <p className="text-lg text-yellow-600 font-semibold whitespace-nowrap ml-4">(Preview)</p>
-                    ) : (
-                      <p className="text-lg text-indigo-600 font-semibold whitespace-nowrap ml-4">${item.price.toFixed(2)}</p>
-                    )}
+                    <p className="text-lg text-indigo-600 font-semibold whitespace-nowrap ml-4">${item.price.toFixed(2)}</p>
                   </div>
 
                   {/* Description */}
@@ -564,67 +419,31 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* Size Selection or Feedback Form */}
-                  <div className="pt-6">
-                    {isPreview ? (
-                      // Feedback form for preview items
-                      <div className="space-y-3">
-                        <label className="block text-sm font-medium text-gray-700">
-                          Share your feedback on this item:
-                        </label>
-                        <textarea
-                          value={feedbackByItem[item.id] || ''}
-                          onChange={(e) => setFeedbackByItem(prev => ({ ...prev, [item.id]: e.target.value }))}
-                          placeholder="What do you think about this item? Any suggestions?"
-                          disabled={submittedFeedback[item.id]}
-                          className={`w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-yellow-500 focus:border-yellow-500 outline-none resize-y min-h-[100px] ${
-                            submittedFeedback[item.id] ? 'bg-gray-50 cursor-not-allowed' : ''
-                          }`}
-                        />
-                        <button
-                          onClick={() => handleSubmitFeedback(item.id)}
-                          disabled={submittingFeedback[item.id] || submittedFeedback[item.id]}
-                          className={`w-full py-3 rounded-lg font-bold text-white transition-all ${
-                            submittedFeedback[item.id]
-                              ? 'bg-green-500 cursor-not-allowed'
-                              : submittingFeedback[item.id]
-                              ? 'bg-yellow-300 cursor-not-allowed'
-                              : 'bg-yellow-600 hover:bg-yellow-700'
-                          }`}
-                        >
-                          {submittedFeedback[item.id]
-                            ? 'Thank you for your feedback!'
-                            : submittingFeedback[item.id]
-                            ? 'Submitting...'
-                            : 'Submit Feedback'}
-                        </button>
+                  {/* Size Selection (hidden for preview items) */}
+                  {!isPreview && (
+                    <div className="pt-6">
+                      <h3 className="text-sm font-semibold text-gray-700 mb-2">Quantity to order:</h3>
+                      <div className="flex gap-1">
+                        {SIZES.map(size => {
+                          const itemSizes = sizesByItem[item.id] || { S: 0, M: 0, L: 0, XL: 0, XXL: 0 };
+                          return (
+                            <div key={size} className="flex flex-col items-center">
+                              <label className="text-xs font-bold text-gray-500 mb-1">{size}</label>
+                              <input
+                                type="number"
+                                min="0"
+                                max="99"
+                                value={itemSizes[size] === 0 ? '' : itemSizes[size]}
+                                onChange={(e) => handleSizeChange(item.id, size, e.target.value)}
+                                placeholder="0"
+                                className="w-12 text-center px-1 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all"
+                              />
+                            </div>
+                          );
+                        })}
                       </div>
-                    ) : (
-                      // Size selection for open items
-                      <div>
-                        <h3 className="text-sm font-semibold text-gray-700 mb-2">Quantity to order:</h3>
-                        <div className="flex gap-1">
-                          {SIZES.map(size => {
-                            const itemSizes = sizesByItem[item.id] || { S: 0, M: 0, L: 0, XL: 0, XXL: 0 };
-                            return (
-                              <div key={size} className="flex flex-col items-center">
-                                <label className="text-xs font-bold text-gray-500 mb-1">{size}</label>
-                                <input
-                                  type="number"
-                                  min="0"
-                                  max="99"
-                                  value={itemSizes[size] === 0 ? '' : itemSizes[size]}
-                                  onChange={(e) => handleSizeChange(item.id, size, e.target.value)}
-                                  placeholder="0"
-                                  className="w-12 text-center px-1 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all"
-                                />
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
               );
               })}
@@ -646,23 +465,6 @@ export default function App() {
                   </button>
                 </div>
               )}
-            </div>
-          )}
-
-          {/* Old single-item view - keeping for reference, will remove after multi-item ordering works */}
-          {view === 'store' && false && selectedItem && (
-            <div className="grid md:grid-cols-2 gap-8 items-start">
-              <div className="space-y-6">
-                <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
-                  <h1 className="text-3xl font-extrabold text-gray-900 mb-4">{selectedItem.productHeader}</h1>
-                  <div
-                    className="text-gray-600 whitespace-pre-wrap"
-                    dangerouslySetInnerHTML={{
-                      __html: selectedItem.productDescription || ""
-                    }}
-                  />
-                </div>
-              </div>
             </div>
           )}
 
@@ -746,8 +548,6 @@ export default function App() {
 
               {/* item Cards */}
               {items.map(item => {
-                const itemOrders = ordersByItem[item.id] || [];
-                const itemTotals = calculateItemTotals(item.id);
                 const isCollapsed = collapsedItems[item.id] !== false; // Default to collapsed
                 
                 return (
@@ -807,18 +607,21 @@ export default function App() {
                           className={`px-3 py-1.5 text-sm font-medium rounded-lg border-2 transition-colors cursor-pointer ${
                             item.status === 'closed'
                               ? 'bg-gray-50 border-gray-300 text-gray-700 hover:bg-gray-100'
+                              : item.status === 'preview'
+                              ? 'bg-yellow-50 border-yellow-300 text-yellow-700 hover:bg-yellow-100'
                               : 'bg-green-50 border-green-300 text-green-700 hover:bg-green-100'
                           }`}
                           title="Change item Status"
                         >
                           <option value="open">Open</option>
+                          <option value="preview">Preview</option>
                           <option value="closed">Closed</option>
                         </select>
                         
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
-                            handleDeleteItem(item.id, orders);
+                            handleDeleteItem(item.id);
                           }}
                           className="p-2 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
                           title="Delete item"
@@ -902,57 +705,6 @@ export default function App() {
                       </div>
                     </div>
 
-
-                    {/* Feedback Section */}
-                    {(() => {
-                      const itemFeedback = feedbackList.filter(f => f.itemId === item.id);
-                      if (itemFeedback.length === 0) return null;
-                      
-                      return (
-                        <div className="mt-8">
-                          <label className="block text-sm font-medium text-gray-700 mb-2">
-                            Feedback ({itemFeedback.length})
-                          </label>
-                          <div className="overflow-x-auto">
-                            <table className="w-full text-left text-sm text-gray-600">
-                              <thead className="bg-gray-50 text-gray-700 border-b border-gray-200 font-semibold uppercase text-xs">
-                                <tr>
-                                  <th className="px-6 py-4 text-left w-32">Date</th>
-                                  <th className="px-6 py-4 text-left">Feedback</th>
-                                  <th className="px-6 py-4 text-right w-24">Actions</th>
-                                </tr>
-                              </thead>
-                              <tbody className="divide-y divide-gray-100">
-                                {itemFeedback.map(feedback => (
-                                  <tr key={feedback.id} className="hover:bg-gray-50/50 transition-colors">
-                                    <td className="px-6 py-4 whitespace-nowrap text-xs text-gray-400 w-32">
-                                      {new Date(feedback.timestamp).toLocaleDateString()} <br/>
-                                      {new Date(feedback.timestamp).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
-                                    </td>
-                                    <td className="px-6 py-4 text-gray-700">
-                                      <div className="whitespace-pre-wrap">{feedback.feedback}</div>
-                                    </td>
-                                    <td className="px-6 py-4 text-right">
-                                      <button
-                                        onClick={() => {
-                                          if (window.confirm('Delete this feedback?')) {
-                                            handleDeleteFeedback(feedback.id);
-                                          }
-                                        }}
-                                        className="text-red-400 hover:text-red-600 transition-colors inline-block"
-                                        title="Delete Feedback"
-                                      >
-                                        <Trash2 className="w-4 h-4" />
-                                      </button>
-                                    </td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </div>
-                        </div>
-                      );
-                    })()}
                   </div>
                 )}
               </div>
@@ -1117,7 +869,7 @@ export default function App() {
                   <div>
                     <h2 className="text-2xl font-bold text-gray-900">All Orders</h2>
                     <p className="text-sm text-gray-500 mt-1">
-                      {orders.length} total orders • ${totalRevenue.toFixed(2)} paid
+                      {orders.length} total orders â€¢ ${totalRevenue.toFixed(2)} paid
                     </p>
                   </div>
                   <button
@@ -1300,18 +1052,6 @@ export default function App() {
                                         <span className="text-base font-bold text-gray-900">Admin order</span>
                                         <span className="text-sm text-gray-500 ml-2">(nothing charged)</span>
                                       </div>
-                                      <button
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          if (window.confirm('Delete this order?')) {
-                                            handleDeleteOrder(order.id);
-                                          }
-                                        }}
-                                        className="p-2 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                                        title="Delete Order"
-                                      >
-                                        <Trash2 className="w-4 h-4" />
-                                      </button>
                                     </div>
                                   ) : (
                                     <div className="flex justify-between items-center pt-2 border-t-2 border-gray-300">
@@ -1332,6 +1072,22 @@ export default function App() {
                                       <span className="text-sm text-gray-900 font-mono">{order.paymentId}</span>
                                     </div>
                                   )}
+
+                                  {/* Delete order */}
+                                  <div className="flex justify-end pt-2">
+                                    <button
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        if (window.confirm(`Are you sure you want to delete the order from "${order.name}"? This cannot be undone.`)) {
+                                          handleDeleteOrder(order.id);
+                                        }
+                                      }}
+                                      className="p-2 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                                      title="Delete Order"
+                                    >
+                                      <Trash2 className="w-4 h-4" />
+                                    </button>
+                                  </div>
                                 </div>
                               </div>
                             )}

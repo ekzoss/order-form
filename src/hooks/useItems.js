@@ -127,12 +127,9 @@ export function useItems(user, selectedItemId, setSelectedItemId) {
     }
   };
 
-  const handleDeleteItem = async (itemId, orders) => {
-    const itemOrders = orders.filter(o => o.itemId === itemId);
-    const confirmMessage = itemOrders.length > 0
-      ? `⚠️ WARNING: This item has ${itemOrders.length} order(s).\n\nDeleting this item will result in permanent loss of:\n- item images and settings\n- All ${itemOrders.length} associated order(s)\n- Order history and customer data\n\nThis action CANNOT be undone!\n\nAre you absolutely sure you want to delete "${items.find(d => d.id === itemId)?.name}"?`
-      : `Are you sure you want to delete "${items.find(d => d.id === itemId)?.name}"?`;
-    
+  const handleDeleteItem = async (itemId) => {
+    const confirmMessage = `Are you sure you want to delete "${items.find(d => d.id === itemId)?.name}"?`;
+
     if (!window.confirm(confirmMessage)) {
       return;
     }
