@@ -869,7 +869,7 @@ export default function App() {
                   <div>
                     <h2 className="text-2xl font-bold text-gray-900">All Orders</h2>
                     <p className="text-sm text-gray-500 mt-1">
-                      {orders.length} total orders â€¢ ${totalRevenue.toFixed(2)} paid
+                      {orders.length} total orders • ${totalRevenue.toFixed(2)} paid
                     </p>
                   </div>
                   <button

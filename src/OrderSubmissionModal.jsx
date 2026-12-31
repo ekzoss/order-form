@@ -93,8 +93,9 @@ const OrderSubmissionModal = ({
         
         const emailParams = {
           to_email: globalConfig.notificationEmail,
+          email: globalConfig.notificationEmail,
           subject: `⚠️ Payment Failed - ${orderModalName}`,
-          message: `PAYMENT FAILURE ALERT
+          body: `PAYMENT FAILURE ALERT
 
 Customer Name: ${orderModalName}
 Amount Attempted: $${totalWithFee.toFixed(2)}
